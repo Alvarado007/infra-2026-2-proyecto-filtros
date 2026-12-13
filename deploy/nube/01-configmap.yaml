@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: config-filtros
+data:
+  OMP_NUM_THREADS: "2"
+  FILTROS: "gris,gaussiano,sobel,otsu"
+  CONCURRENCIA: "8"
+  URL_TRABAJADOR: "http://trabajador:8000"
+  DIR_DATOS: "/datos"
+  ENTORNO: "gke"

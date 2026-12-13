@@ -1,0 +1,80 @@
+name: Compilar, probar y desplegar en GKE
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
+  GCP_REGION: ${{ vars.GCP_REGION || secrets.GCP_REGION || 'us-central1' }}
+  AR_REPO: ${{ vars.AR_REPO || secrets.AR_REPO || 'filtros-repo' }}
+  GKE_CLUSTER: ${{ vars.GKE_CLUSTER || secrets.GKE_CLUSTER || 'cluster-filtros' }}
+  GKE_LOCATION: ${{ vars.GKE_LOCATION || secrets.GKE_LOCATION || vars.GCP_REGION || 'us-central1' }}
+
+jobs:
+  ci-motor:
+    name: Compilar y probar motor
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Instalar dependencias de compilación
+        run: sudo apt-get update && sudo apt-get install -y g++ make
+
+      - name: Compilar motor y correr pruebas byte a byte
+        run: |
+          make -C motor clean
+          make -C motor all
+          make -C motor test
+
+  cd-desplegar:
+    name: Publicar imágenes y desplegar en GKE
+    needs: ci-motor
+    # Se activa automáticamente cuando GKE_CLUSTER está definido en Variables (Paso 10).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.GKE_CLUSTER
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Autenticar en Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_SA }}
+          # Si usas llave JSON en lugar de WIF, reemplaza las 2 líneas anteriores por:
+          # credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Configurar Docker para Artifact Registry
+        run: gcloud auth configure-docker "${{ env.GCP_REGION }}-docker.pkg.dev" --quiet
+
+      - name: Construir y publicar imágenes con etiqueta SHA
+        run: |
+          REG="${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.AR_REPO }}"
+          docker build -f trabajador/Dockerfile -t "${REG}/trabajador:${{ github.sha }}" .
+          docker build -f despachador/Dockerfile -t "${REG}/despachador:${{ github.sha }}" .
+          docker push "${REG}/trabajador:${{ github.sha }}"
+          docker push "${REG}/despachador:${{ github.sha }}"
+
+      - name: Obtener credenciales de GKE
+        uses: google-github-actions/get-gke-credentials@v2
+        with:
+          cluster_name: ${{ env.GKE_CLUSTER }}
+          location: ${{ env.GKE_LOCATION }}
+
+      - name: Aplicar manifiestos y verificar rollout
+        run: |
+          REG="${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.AR_REPO }}"
+          sed -i "s|us-central1-docker.pkg.dev/PROJECT_ID/filtros-repo|${REG}|g" deploy/nube/03-trabajador-deployment.yaml deploy/nube/05-despachador-job.yaml
+          sed -i "s|:1.0.0|:${{ github.sha }}|g" deploy/nube/05-despachador-job.yaml
+          kubectl delete job despachador --ignore-not-found
+          kubectl apply -f deploy/nube/
+          kubectl set image deployment/trabajador "trabajador=${REG}/trabajador:${{ github.sha }}"
+          kubectl rollout status deployment/trabajador --timeout=300s

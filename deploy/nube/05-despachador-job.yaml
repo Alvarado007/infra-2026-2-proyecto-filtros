@@ -1,0 +1,42 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: despachador
+spec:
+  backoffLimit: 1
+  template:
+    metadata:
+      labels:
+        app: despachador
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: despachador
+          image: us-central1-docker.pkg.dev/PROJECT_ID/filtros-repo/despachador:1.0.0
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: config-filtros
+          env:
+            - name: TRABAJADORES
+              value: "3"
+            - name: ARCHIVO_CSV
+              value: "/datos/servicio.csv"
+          volumeMounts:
+            - name: datos-lote
+              mountPath: /datos
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "512Mi"
+      volumes:
+        - name: datos-lote
+          persistentVolumeClaim:
+            claimName: datos-lote-pvc
