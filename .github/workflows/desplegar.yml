@@ -73,7 +73,7 @@ jobs:
         run: |
           REG="${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.AR_REPO }}"
           sed -i "s|us-central1-docker.pkg.dev/PROJECT_ID/filtros-repo|${REG}|g" deploy/nube/03-trabajador-deployment.yaml deploy/nube/05-despachador-job.yaml
-          sed -i "s|:1.0.0|:${{ github.sha }}|g" deploy/nube/05-despachador-job.yaml
+          sed -i "s|:1.0.0|:${{ github.sha }}|g" deploy/nube/03-trabajador-deployment.yaml deploy/nube/05-despachador-job.yaml
           kubectl delete job despachador --ignore-not-found
           kubectl apply -f deploy/nube/
           kubectl set image deployment/trabajador "trabajador=${REG}/trabajador:${{ github.sha }}"
