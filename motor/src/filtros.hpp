@@ -18,14 +18,20 @@ Imagen caja_paralelo(const Imagen& e);
 // una pasada horizontal y otra vertical sobre el resultado intermedio.
 Imagen gaussiano_secuencial(const Imagen& e);
 Imagen gaussiano_paralelo(const Imagen& e);
+Imagen gaussiano_directo_secuencial(const Imagen& e);
 
 // Magnitud del gradiente de Sobel sobre una imagen de un canal.
 Imagen sobel_secuencial(const Imagen& e);
 Imagen sobel_paralelo(const Imagen& e);
 
+// Ecualización de histograma sobre una imagen de un canal.
+Imagen ecualizar_secuencial(const Imagen& e);
+Imagen ecualizar_paralelo(const Imagen& e);
+
 // Umbral de Otsu: busca el umbral que maximiza la varianza entre clases del
 // histograma y binariza con él.
 Imagen otsu_secuencial(const Imagen& e);
 Imagen otsu_paralelo(const Imagen& e);
+Imagen otsu_atomico(const Imagen& e);
 
 #endif

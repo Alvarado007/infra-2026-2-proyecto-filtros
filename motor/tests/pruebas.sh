@@ -42,11 +42,25 @@ revisar "caja sobre un canal escribe P5" bash -c \
 
 echo "Paralelo contra secuencial, imagen de 512x512:"
 ./generar "$trabajo/grande.ppm" 512 512 > /dev/null
-for filtro in gris caja; do
-    ./motor "$filtro" "$trabajo/grande.ppm" "$trabajo/$filtro-par" 
-    ./motor "$filtro" "$trabajo/grande.ppm" "$trabajo/$filtro-sec" --secuencial
-    revisar "$filtro idéntico con uno y con varios hilos" \
-        ./comparar "$trabajo/$filtro-par" "$trabajo/$filtro-sec"
+./motor gris "$trabajo/grande.ppm" "$trabajo/grande-gris.pgm" --secuencial
+
+for hilos in 1 8; do
+    for filtro in gris caja gaussiano; do
+        OMP_NUM_THREADS="$hilos" ./motor "$filtro" "$trabajo/grande.ppm" "$trabajo/$filtro-par-$hilos"
+        ./motor "$filtro" "$trabajo/grande.ppm" "$trabajo/$filtro-sec" --secuencial
+        revisar "$filtro (3 canales) idéntico con $hilos hilo(s)" \
+            ./comparar "$trabajo/$filtro-par-$hilos" "$trabajo/$filtro-sec"
+    done
+    for filtro in gaussiano sobel ecualizar otsu; do
+        OMP_NUM_THREADS="$hilos" ./motor "$filtro" "$trabajo/grande-gris.pgm" "$trabajo/${filtro}1-par-$hilos"
+        ./motor "$filtro" "$trabajo/grande-gris.pgm" "$trabajo/${filtro}1-sec" --secuencial
+        revisar "$filtro (1 canal) idéntico con $hilos hilo(s)" \
+            ./comparar "$trabajo/${filtro}1-par-$hilos" "$trabajo/${filtro}1-sec"
+    done
+    OMP_NUM_THREADS="$hilos" ./motor "gris,gaussiano,sobel,otsu" "$trabajo/grande.ppm" "$trabajo/cadena-par-$hilos.pgm"
+    ./motor "gris,gaussiano,sobel,otsu" "$trabajo/grande.ppm" "$trabajo/cadena-sec.pgm" --secuencial
+    revisar "cadena gris,gaussiano,sobel,otsu idéntica con $hilos hilo(s)" \
+        ./comparar "$trabajo/cadena-par-$hilos.pgm" "$trabajo/cadena-sec.pgm"
 done
 
 echo "Filtro desconocido:"

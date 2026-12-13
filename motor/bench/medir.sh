@@ -15,10 +15,19 @@ shift
 salida="../mediciones/motor.csv"
 repeticiones=5
 
+export OMP_DYNAMIC=false
+gris_tmp=$(mktemp --suffix=.pgm)
+trap 'rm -f "$gris_tmp"' EXIT
+./motor gris "$imagen" "$gris_tmp"
+
 echo "filtro,hilos,repeticion,milisegundos" > "$salida"
 for filtro in "$@"; do
+    entrada="$imagen"
+    if [ "$filtro" = "sobel" ] || [ "$filtro" = "otsu" ] || [ "$filtro" = "otsu_atomico" ] || [ "$filtro" = "ecualizar" ]; then
+        entrada="$gris_tmp"
+    fi
     for hilos in 1 2 4 8; do
-        OMP_NUM_THREADS="$hilos" ./arnes "$filtro" "$imagen" "$repeticiones" >> "$salida"
+        OMP_NUM_THREADS="$hilos" ./arnes "$filtro" "$entrada" "$repeticiones" >> "$salida"
     done
 done
 
