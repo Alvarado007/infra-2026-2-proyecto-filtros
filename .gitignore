@@ -10,3 +10,8 @@ motor/arnes
 *.pgm
 !motor/tests/datos/*.ppm
 !motor/tests/datos/*.pgm
+
+# datos locales de prueba y cachés
+deploy/local/datos/
+__pycache__/
+*.pyc
