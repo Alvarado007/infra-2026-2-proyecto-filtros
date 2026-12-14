@@ -1,133 +1,70 @@
 # Procesamiento de imágenes por lotes
 
-Motor de filtros en C++ con OpenMP, un trabajador que lo expone por HTTP y un
-despachador que reparte el lote entre varios trabajadores.
+Motor de filtros en C++17 con OpenMP, trabajador HTTP en Python y despachador concurrente para procesamiento de lotes en Docker Compose y Google Kubernetes Engine (GKE).
 
 ## Integrantes
 
 | Nombre completo | Código | Correo institucional |
 |---|---|---|
-|  |  |  |
-|  |  |  |
-|  |  |  |
+| Samuel Alvarado Acevedo | 202459469 | samuel.alvarado@correounivalle.edu.co |
+| Samuel Agudelo Sosa | 202459419 | agudelo.samuel@correounivalle.edu.co |
+| Santiago Arboleda Vargas | 202459463 | santiago.arboleda.vargas@correounivalle.edu.co |
+| Juan Manuel Gómez Álvarez | 202459450 | juan.m.gomez.a@correounivalle.edu.co |
 
-El informe está en [`docs/`](docs/).
+El informe completo del proyecto está en [`docs/README.md`](docs/README.md).
 
-## Qué trae el repositorio
+## Estructura del repositorio
 
+```text
+motor/            motor en C++17 con OpenMP (lectura/escritura PPM/PGM y filtros)
+  src/            fuentes del motor y CLI
+  tests/          pruebas de corrección y comparador byte a byte
+  bench/          arnés de medición, generador de imágenes y graficador
+trabajador/       servicio HTTP sobre el motor y Dockerfile multi-etapa
+despachador/      cliente concurrente del lote y Dockerfile
+mediciones/       tablas CSV de rendimiento del motor y del servicio
+deploy/local/     orquestación local con Docker Compose
+deploy/nube/      manifiestos de Kubernetes para GKE
+docs/             informe técnico (índice y 4 documentos temáticos)
+.github/          flujo de CI/CD con GitHub Actions
 ```
-motor/            el motor en C++ con OpenMP
-  src/            lectura y escritura de PPM y PGM, y los filtros
-  tests/          pruebas de corrección y el comparador byte a byte
-  bench/          arnés de medición y generador de la imagen de medición
-trabajador/       capa HTTP sobre el motor
-despachador/      reparto del lote
-mediciones/       las tablas que alimentan el informe
-deploy/local/     el servicio completo con Docker Compose
-deploy/nube/      los manifiestos del clúster
-docs/             el informe, en cuatro archivos más el índice
-```
 
-De los filtros vienen resueltos la escala de grises y el desenfoque de caja de
-3x3, cada uno en su versión secuencial y en su versión paralela. El desenfoque
-gaussiano separable, Sobel y el histograma con Otsu están declarados en
-`motor/src/filtros.hpp` y sin implementar.
-
-## Construir y correr el motor
+## Compilar y probar el motor
 
 ```console
-$ cd motor
-$ make
-g++ -std=c++17 -O2 -Wall -Wextra -fopenmp -Isrc -o motor src/main.cpp src/filtros.cpp src/imagen.cpp
-g++ -std=c++17 -O2 -Wall -Wextra -fopenmp -Isrc -o comparar tests/comparar.cpp
-g++ -std=c++17 -O2 -Wall -Wextra -fopenmp -Isrc -o generar bench/generar.cpp src/imagen.cpp
-g++ -std=c++17 -O2 -Wall -Wextra -fopenmp -Isrc -o arnes bench/arnes.cpp src/filtros.cpp src/imagen.cpp
+make -C motor clean
+make -C motor all
+make -C motor test
 ```
 
-El motor recibe la cadena de filtros separados por comas, la imagen de entrada
-y la de salida. Con `--secuencial` corre la versión de un hilo:
+Para ejecutar la cadena del lote (`gris,gaussiano,sobel,otsu`) sobre una imagen PPM:
 
 ```console
-$ ./motor gris tests/datos/entrada.ppm /tmp/salida.pgm
-$ ./motor caja,caja tests/datos/entrada.ppm /tmp/suave.ppm --secuencial
+./motor/motor gris,gaussiano,sobel,otsu motor/tests/datos/entrada.ppm /tmp/salida.pgm
 ```
 
-La cadena del lote es `gris,gaussiano,sobel,otsu`: entra un PPM de color y
-sale un PGM binario. Cada filtro necesita cierto número de canales y entrega
-otro, así que el motor recorre la cadena llevando la cuenta y la rechaza antes
-de aplicar nada cuando un filtro no va a recibir lo que necesita. `gris` pide
-tres canales y devuelve uno; `sobel` y `otsu` piden uno; `caja` y `gaussiano`
-trabajan con cualquiera de los dos.
-
-## Las pruebas
+Para correr el benchmark de rendimiento sobre una imagen de $4096 \times 4096$:
 
 ```console
-$ make pruebas
-Salida esperada, calculada aparte:
-  ok    gris sobre la imagen de prueba
-  ok    caja sobre la imagen de prueba
-Lectura y escritura:
-  ok    gris rechaza una imagen de un canal
-  ok    caja sobre un canal escribe P5
-Paralelo contra secuencial, imagen de 512x512:
-  ok    gris idéntico con uno y con varios hilos
-  ok    caja idéntico con uno y con varios hilos
-Filtro desconocido:
-  ok    la cadena con un filtro inexistente se rechaza
-Cadenas que no se pueden aplicar:
-  ok    sobel se rechaza antes de aplicar nada
-  ok    gris,gris se rechaza antes de aplicar nada
-  ok    otsu se rechaza antes de aplicar nada
-
-todas las pruebas pasaron
+./motor/generar /tmp/medicion.ppm 4096 4096
+cd motor && bash bench/medir.sh /tmp/medicion.ppm gris gaussiano sobel ecualizar otsu cadena
 ```
 
-Las salidas esperadas de `tests/datos/` se calcularon con una implementación
-aparte de las mismas definiciones, así que una prueba que pasa dice que las
-dos coinciden. Un filtro nuevo se prueba igual: su salida paralela tiene que
-ser idéntica byte a byte a la secuencial, y `comparar` es quien lo dice.
+## Levantar el servicio local con Docker Compose
 
-## Medir
-
-La imagen de medición es de 4096x4096 y no se versiona: la escribe el
-generador, que produce siempre el mismo archivo.
+1. Generar el lote local de 64 imágenes PPM de $1024 \times 1024$ en `deploy/local/datos/entrada/`:
 
 ```console
-$ ./generar /tmp/medicion.ppm 4096 4096
-escrito /tmp/medicion.ppm: 4096x4096, 50331648 bytes de píxeles
+mkdir -p deploy/local/datos/entrada deploy/local/datos/salida
+chmod 777 deploy/local/datos deploy/local/datos/salida
+./motor/generar /tmp/base_1024.ppm 1024 1024
+for i in $(seq -w 1 64); do cp /tmp/base_1024.ppm "deploy/local/datos/entrada/img_${i}.ppm"; done
 ```
 
-El arnés cronometra solo la llamada al filtro, con la imagen ya en memoria, y
-escribe una fila por repetición. El número de hilos sale de
-`OMP_NUM_THREADS`; el resumen de la mediana descarta la primera corrida.
+2. Ejecutar con 1 trabajador o escalado a 4 trabajadores:
 
 ```console
-$ OMP_NUM_THREADS=1 ./arnes gris /tmp/medicion.ppm 3 --encabezado
-filtro,hilos,repeticion,milisegundos
-gris,1,1,2.51226
-gris,1,2,2.46808
-gris,1,3,2.09325
-gris con 1 hilo: mediana 2.28067 ms sobre 2 corridas
+TRABAJADORES=1 docker compose -f deploy/local/docker-compose.yml up --build --scale trabajador=1 --abort-on-container-exit
+rm -f deploy/local/datos/salida/*.pgm
+TRABAJADORES=4 docker compose -f deploy/local/docker-compose.yml up --build --scale trabajador=4 --abort-on-container-exit
 ```
-
-`bench/medir.sh` recorre 1, 2, 4 y 8 hilos para los filtros que se le pasen y
-deja la tabla completa en `mediciones/motor.csv`:
-
-```console
-$ bash bench/medir.sh /tmp/medicion.ppm gris caja
-escrito ../mediciones/motor.csv con 40 filas
-```
-
-## Convenciones que no cambian
-
-De ellas depende que la comparación byte a byte signifique algo.
-
-1. **Bordes por repetición del píxel más cercano.** La vecindad que se sale de
-   la imagen usa el píxel del borde: las coordenadas se recortan a
-   `[0, ancho-1]` y `[0, alto-1]`. No se rellena con ceros ni se recorta la
-   salida.
-2. **Acumulación en `double` y redondeo al final**, al entero más cercano con
-   los empates hacia arriba, saturando a `[0, 255]`. Están en `redondear()`.
-3. **Las reducciones son sobre enteros.** El histograma acumula contadores
-   enteros y Otsu trabaja sobre el histograma, así que el resultado no depende
-   del orden en que los hilos acumulen.
